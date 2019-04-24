@@ -22,6 +22,7 @@ I think there's a few dimensions here:
 ** merging them together can cause "ghost" entities which are mixes of multiple ones
 ** Running only one can be confusing to explain why yours didn't run
 *** You also have to either decide to run in linear order (like a sequence) or whether to do provide a lookup-style match which only fires one
+**** If you have predicates separate from action, yada can run all predicates meaning that all `println` checks get a chance to run.
 * Extensibility support - How do you define new authenticators?
 ** They should be inspectable to find out:
 *** What auth is supported on this resource?
