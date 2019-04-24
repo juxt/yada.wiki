@@ -35,6 +35,8 @@ DMC: I think there's a few dimensions here, listed below
 
 NOTE: MAL: This is a write-up of my current proposed straw-man design
 
+=== Authenticators
+
 [source,clojure]
 ----
 {:authenticators [a b c]}
@@ -54,6 +56,16 @@ If the `:scheme` entry is present, the corresponding `defmethod` is called, disp
 
 _c_ could be a map which doesn't contain a `:scheme` entry, so it's declarative version of _a_, both are intended for custom authentication outside the scope of HTTP, such as 'cookie authentication'.
 
+==== Return values
 
+Authentication functions (authenticators as functions, or an authenticator containing a function in its map intended to perform authentication) can return the following:
+
+false, nil:: means no additional credentials established
+context:: an updated context
+truthy:: the result will be merged into the `:authentication` map
+
+=== Authorizers
+
+Authorizers are functions that take the yada context and can veto the request. An authorizer may be a clojure spec, for example.
 
 
