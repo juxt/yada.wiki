@@ -16,7 +16,7 @@ Feedback from some projects using 1.3-alpha has led us to think that the new aut
 
 == Dimensions 
 
-DMC: I think there's a few dimensions here:
+NOTE: DMC: I think there's a few dimensions here, listed below
 
 * Interaction behavior - how do multiple authentications interact?
 ** merging them together can cause "ghost" entities which are mixes of multiple ones
