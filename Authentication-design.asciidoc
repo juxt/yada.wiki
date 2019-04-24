@@ -28,3 +28,4 @@ I think there's a few dimensions here:
 *** What auth is supported on this resource?
 *** e.g. for cookies, what cookie name must be used
 *** e.g. for basic, what realms are available
+** It should be possible to support cookie/static authentication under the same key.  This allows e.g. the authzn middleware to identify that authentication is present and activate the default authzn. Currently the default authzn doesn't work for cookies.
