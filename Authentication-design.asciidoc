@@ -33,7 +33,7 @@ DMC: I think there's a few dimensions here:
 
 == Design
 
-MAL: This is a write-up of my current proposed straw-man design
+NOTE: MAL: This is a write-up of my current proposed straw-man design
 
 [source,clojure]
 ----
