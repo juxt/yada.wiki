@@ -12,7 +12,7 @@ Feedback from some projects using 1.3-alpha has led us to think that the new aut
 
 * Improved conformance with HTTP RFCs
 * Retain declarative resources (data for introspection)
-* Compatible with https://www.openapis.org/[OpenApi] and possibly https://jsonapi.org/[json-api]
+* Compatible with https://www.openapis.org/[OpenApi], notably https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.2.md#securityRequirementObject[security requirements] and possibly https://jsonapi.org/[json-api]
 
 == Dimensions 
 
