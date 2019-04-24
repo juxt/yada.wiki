@@ -13,3 +13,17 @@ Feedback from some projects using 1.3-alpha has led us to think that the new aut
 * Improved conformance with HTTP RFCs
 * Retain declarative resources (data for introspection)
 * Compatible with https://www.openapis.org/[OpenApi] and possibly https://jsonapi.org/[json-api]
+
+== Dimensions 
+
+I think there's a few dimensions here:
+
+* Interaction behavior - how do multiple authentications interact?
+** merging them together can cause "ghost" entities which are mixes of multiple ones
+** Running only one can be confusing to explain why yours didn't run
+*** You also have to either decide to run in linear order (like a sequence) or whether to do provide a lookup-style match which only fires one
+* Extensibility support - How do you define new authenticators?
+** They should be inspectable to find out:
+*** What auth is supported on this resource?
+*** e.g. for cookies, what cookie name must be used
+*** e.g. for basic, what realms are available
