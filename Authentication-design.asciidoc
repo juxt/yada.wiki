@@ -1,0 +1,15 @@
+== Introduction
+
+=== Objective
+
+To establish an improved design for yada's authentication/authorization, which can be validated in the open prior to working on implementation.
+
+=== Background
+
+Feedback from some projects using 1.3-alpha has led us to think that the new authentication design needs further thought.
+
+=== Design goals
+
+* Improved conformance with HTTP RFCs
+* Retain declarative resources (data for introspection)
+* Compatible with https://www.openapis.org/[OpenApi] and possibly https://jsonapi.org/[json-api]
