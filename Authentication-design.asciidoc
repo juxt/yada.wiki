@@ -64,12 +64,25 @@ false, nil:: means no additional credentials established
 context:: an updated context
 truthy:: the result will be merged into the `:authentication` map
 
-=== Limitations
+==== Limitations
 
-DMC: This design doesn't specify how authenticators are run. Eg are a/b/c run for every request?
+* {blank}
++
+[quote]
+____
+DMC: This design can leave ghost entities in `:authentication`. e.g. 
+
+[source,clojure]
+----
+[
+ {:type :cookie :fn (fn [ctx] (read-cookie) {:username "MAL" :role "Admin"})}
+ {:constant {:username "DMC"}}
+]
+----
+
+will result in `{:username "DMC" :role "Admin"}` which isn't expected at all.
+____
 
 === Authorizers
 
 Authorizers are functions that take the yada context and can veto the request. An authorizer may be a clojure spec, for example.
-
-
