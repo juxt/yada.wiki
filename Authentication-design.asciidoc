@@ -107,7 +107,9 @@ truthy:: the authenticator succeeds and associates the truthy value to the `:aut
 +
 Additionally, the authenticator is bound to the `:authenticator` key of the yada context. Response functions can determine the authenticator type by `(get-in ctx [:authenticator :type])`.
 
+____
 DMC: I wonder if there's a use case for augmenting the context from an authenticator but without authenticating? Can't think of anything right now, but I want to note the limitation of the model
+____
 
 ==== Authenticator protocol
 
