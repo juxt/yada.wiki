@@ -1,3 +1,8 @@
+= yada authentication
+Malcolm Sparks <mal@juxt.pro>, Dominic Monroe <dmc@juxt.pro>
+v1.0
+:toc: left
+
 == Introduction
 
 === Objective
@@ -14,7 +19,7 @@ Feedback from some projects using 1.3-alpha has led us to think that the new aut
 * Retain declarative resources (data for introspection)
 * Compatible with https://www.openapis.org/[OpenApi], notably https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.2.md#securityRequirementObject[security requirements] and possibly https://jsonapi.org/[json-api]
 
-== Dimensions 
+== Dimensions
 
 DMC: I think there's a few dimensions here, listed below
 
@@ -37,51 +42,88 @@ NOTE: MAL: This is a write-up of my current proposed straw-man design
 
 === Authenticators
 
+A yada resource declares a collection of authenticators.
+
 [source,clojure]
 ----
 {:authenticators [a b c]}
 ----
 
-_a_ could be a function or map. If a function, it must be a 2-arity function, taking the yada context and (parsed) `Authorization` header.
+==== Declaration
 
-_b_ could be a map containing a `:scheme` entry, indicating the HTTP auth-scheme:
+Canonically, an authenticator is declared as a map with an optional `:type` entry.
+
+.An authenticator
+====
 
 [source,clojure]
 ----
-{:scheme "Basic"
- :authenticator (fn [ctx user password] true)}
+{
+:type :my/authenticator
+:authenticate (fn [ctx ] …)
+}
+----
+====
+
+The `:type` SHOULD be a keyword. <<built-in-types>> lists the types built-in to yada.
+
+[[built-in-types]]
+.Built-in types
+[cols="2m,d"]
+|====
+|type|HTTP Authentication Scheme
+
+|:yada.http-auth-schemes.basic|Basic
+|:yada.http-auth-schemes.bearer|Bearer
+|====
+
+A multi-method is used to dispatch on the `:type` value of the authenticator. The multimethod is called with ctx, authenticator and authorization (the parsed `Authorization` header). If there is no `Authorization` header, this argument is `nil`.
+
+==== Nil `:type`
+
+If the `:type` entry is missing or nil, the `:authenticate` entry must be present, being a function of 2-arity.
+
+[source,clojure]
+----
+{:authenticate (fn [ctx authenticator])}
 ----
 
-If the `:scheme` entry is present, the corresponding `defmethod` is called, dispatching on the value (in this case, `"Basic"`). The defmethod for `"Basic"` will extract the user and password encoded with base64 encoding from the `Authorization` header and expect the map to contain a 3-arity function for it to call.
+==== Returned values
 
-_c_ could be a map which doesn't contain a `:scheme` entry, so it's declarative version of _a_, both are intended for custom authentication outside the scope of HTTP, such as 'cookie authentication'.
+The authenticator is called at runtime, returning a value.
 
-==== Return values
+Only one authenticator is allowed to succeed. Authenticators are tried
+in order until one succeeds, or there are no authenticators remaining.
 
-Authentication functions (authenticators as functions, or an authenticator containing a function in its map intended to perform authentication) can return the following:
+An authenticator's returned value is interpretted as follows:
 
-false, nil:: means no additional credentials established
-context:: an updated context
-truthy:: the result will be merged into the `:authentication` map
+nil:: the authenticator does not succeed, defering to the next authenticator in the collection
 
-==== Limitations
+false:: the authenticator matches and does not add anything to the context
 
-* {blank}
+context:: the authenticator succeeds and alters the context
+
+truthy:: the authenticator succeeds and associates the truthy value to the `:authentication` key of the yada context.
 +
-[quote]
-____
-DMC: This design can leave ghost entities in `:authentication`. e.g. 
+Additionally, the authenticator is bound to the `:authenticator` key of the yada context. Response functions can determine the authenticator type by `(get-in ctx [:authenticator :type])`.
+
+==== Authenticator protocol
+
+An authenticator may be a 2-arity function that corresponds to the following authenticator:
 
 [source,clojure]
 ----
-[
- {:type :cookie :fn (fn [ctx] (read-cookie) {:username "MAL" :role "Admin"})}
- {:constant {:username "DMC"}}
-]
+{:authenticator f}
 ----
 
-will result in `{:username "DMC" :role "Admin"}` which isn't expected at all.
-____
+This is achieved by use of a Clojure protocol. This also means other
+user-provided records can be used in place of maps, if required.
+
+==== HTTP Basic Authentication
+
+The defmethod for `:yada.http-auth-schemes.basic` will extract the user and password encoded with base64 encoding from the `Authorization` header and expect the map to contain a 3-arity function for it to call.
+
+NOTE: How do HTTP Authentication authenticators issue `WWW-Authenticate` challenges?
 
 === Authorizers
 
