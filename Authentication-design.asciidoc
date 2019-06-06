@@ -232,12 +232,6 @@ The defmethod for `:yada.http-auth-schemes.basic` will extract the user and pass
 
 NOTE: How do HTTP Authentication authenticators issue `WWW-Authenticate` challenges?
 
-<<<<<<< HEAD
-DMC: Can you clarify when you would issue a challenge? Is it when none of the authenticators match?
-=======
-
->>>>>>> Updates from meeting today
-
 === Authorizers
 
 Authorizers are functions that take the yada context and can veto the
