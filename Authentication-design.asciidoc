@@ -19,9 +19,10 @@ Feedback from some projects using 1.3-alpha has led us to think that the new aut
 * Retain declarative resources (data for introspection)
 * Compatible with https://www.openapis.org/[OpenApi], notably https://github.com/OAI/OpenAPI-Specification/blob/master/versions/3.0.2.md#securityRequirementObject[security requirements] and possibly https://jsonapi.org/[json-api]
 
-== Dimensions
+.Dimensions
+****
 
-DMC: I think there's a few dimensions here, listed below
+@dmc: I think there's a few dimensions here, listed below
 
 * Interaction behavior - how do multiple authentications interact?
 ** merging them together can cause "ghost" entities which are mixes of multiple ones
@@ -35,10 +36,34 @@ DMC: I think there's a few dimensions here, listed below
 *** e.g. for basic, what realms are available
 ** It should be possible to support cookie/static authentication under the same key.  This allows e.g. the authzn middleware to identify that authentication is present and activate the default authzn. Currently the default authzn doesn't work for cookies.
 ** Custom header support: Bearer tokens need fine-grained control over the headers which are set in response to failure in order to set the correct WWW-Authenticate error to indicate what failure has happened - which comes from a defined set.
+****
 
 == Design
 
-NOTE: MAL: This is a write-up of my current proposed straw-man design
+This is a write-up of the current proposed straw-man design.
+
+There are a number of steps (interceptors) involved in the process commonly referred to as 'authentication and authorization' (perhaps more than two!):
+
+* Establishment of truthfulness of the claimed identity of the
+  person/machine making the request (veracity). This is what we mean
+  by _authentication_.
+
+* Optionally, given an identity, the establishment (temporary grants) of roles and
+  entitlements to the request. This might involve a lookup in an LDAP
+  database. This might be done as part of the previous step, or may be
+  separate. This is a pre-requisite to _authorization_.
++
+This is optional because you could imagine a system where there are no roles, just individual identities and their access rights over resources.
+
+* A resource's metadata is established prior to authorization, because
+  the capabilities of a request might depend on which resource is
+  involved - for example. a user's bank account.
+
+* Given a resource and a set of roles and entitlements, what are the
+  capabilities of the request -how should the request be handled?
+
+Given the above, the term _authorization_ is slightly ambiguous.
+
 
 === Authenticators
 
@@ -60,12 +85,34 @@ Canonically, an authenticator is declared as a map with an optional `:type` entr
 ----
 {
 :type :my/authenticator
-:authenticate (fn [ctx ] …)
 }
 ----
 ====
 
-The `:type` SHOULD be a keyword. <<built-in-types>> lists the types built-in to yada.
+.Authenticator protocol
+****
+
+An authenticator may be a 3-arity function that corresponds to the following authenticator:
+
+[source,clojure]
+----
+{:authenticators [(fn [ctx authenticator authorization] …)]}
+----
+
+This is achieved by use of a Clojure protocol. The above corresponds to the following:
+
+[source,clojure]
+----
+{:authenticators [{:authenticate (fn [ctx authenticator authorization] …)}]}
+----
+****
+
+The `:type` value of the map SHOULD be a keyword. <<built-in-types>> lists the types built-in to yada.
+
+.Why keywords and not just use the auth-scheme string like "Basic"?
+****
+The reason why strings are not used here, e.g. for indicating the scheme name, is to make it reasonable for users to provide their own custom implementations of, say, the "Basic" scheme.
+****
 
 [[built-in-types]]
 .Built-in types
@@ -77,51 +124,107 @@ The `:type` SHOULD be a keyword. <<built-in-types>> lists the types built-in to 
 |:yada.http-auth-schemes.bearer|Bearer
 |====
 
-A multi-method is used to dispatch on the `:type` value of the authenticator. The multimethod is called with ctx, authenticator and authorization (the parsed `Authorization` header). If there is no `Authorization` header, this argument is `nil`.
 
-==== Nil `:type`
 
-If the `:type` entry is missing or nil, the `:authenticate` entry must be present, being a function of 2-arity.
+
+====
+----
+{:authenticators
+  [{:type :yada.http-auth-schemes.basic
+    :authenticate (fn [ctx user password]}]}
+----
+====
+
+
+A multi-method, `yada.authentication/authentication-scheme`, is used to dispatch on the `:type` value of the authenticator.
+
+The return value of this authentication-scheme MUST return a value that satisfies the following protocol:
 
 [source,clojure]
 ----
-{:authenticate (fn [ctx authenticator])}
+(defprotocol yada.security/AuthenticationScheme
+  (scheme [_]) ; <1>
+  (authenticate [_ ctx authorization]) ; <2>
+  (challenge [_ ctx]) ; <3>
+  (challenge-order [_])) ; <4>
 ----
+<1> If an HTTP scheme, then returns the scheme as a String, nil otherwise.
+<2> The authenticate function. Depending on the scheme, this will dispatch into the `:authenticate` value of the record.
+<3> In the case of issuing a challenge for the `WWW-Authenticate` header, this method will be called. The method MUST return a map containing a :scheme and :params entries to construct a challenge that may be presented in a `WWW-Authenticate` challenge response header. Return nil if no challenge is required, for example, this is a custom authentication scheme.
+<4> Return a numeric to help order challenges by this scheme in a proper order to prioritize well-supported schemes. See RFC 7235 Section 2.1.
+
+NOTE: @mal, @dmc: Can't we just use a map?
+
+==== Nil `:type`
+
+If the `:type` entry is missing or nil, the `:authenticate` entry must be present, being a function of 3-arity.
+
+[source,clojure]
+----
+(defrecord NilAuthenticationScheme [authenticate]
+  AuthenticationScheme
+  (authenticate [this ctx _]
+    (when-let [a (:authenticate this)]
+      (a ctx this nil))))
+----
+
+==== Authentication algorithm
+
+When authenticating an incoming request, the `authenticate` method of
+each authenticator (in the collection of authenticators) will be
+called in order, until one _succeeds_ (returns `some?` value,
+including false).
+
+In the case of false, an authenticator is saying 'and don't try any
+more authenticators', whereas in the case of nil, other authenticators
+are tried.
 
 ==== Returned values
 
-The authenticator is called at runtime, returning a value.
+The authenticate method is called at runtime, returning a value.
 
 Only one authenticator is allowed to succeed. Authenticators are tried
 in order until one succeeds, or there are no authenticators remaining.
 
-An authenticator's returned value is interpretted as follows:
+An authenticator's returned value is interpreted as follows:
 
 nil:: the authenticator does not succeed, defering to the next authenticator in the collection
 
-false:: the authenticator matches and does not add anything to the context
+context:: the authenticator succeeds and alters the context. No further authenticators are tried and authentication stops.
 
-context:: the authenticator succeeds and alters the context
+false or truthy:: the authenticator is selected and associates the returned value to the `:authentication` key of the yada context. No further authenticators are tried and authentication stops.
 
-truthy:: the authenticator succeeds and associates the truthy value to the `:authentication` key of the yada context.
-+
-Additionally, the authenticator is bound to the `:authenticator` key of the yada context. Response functions can determine the authenticator type by `(get-in ctx [:authenticator :type])`.
+===== Setting the `:authenticator` entry
 
 ____
 DMC: I wonder if there's a use case for augmenting the context from an authenticator but without authenticating? Can't think of anything right now, but I want to note the limitation of the model
 ____
 
+Additionally, in all but the nil case, the authenticator is bound to the `:authenticator` key of the yada context. Response functions can determine the authenticator type by `(get-in ctx [:authenticator :type])`.
+
 ==== Authenticator protocol
 
-An authenticator may be a 2-arity function that corresponds to the following authenticator:
+===== Return values may be deferred
 
-[source,clojure]
-----
-{:authenticator f}
-----
+A returned value may be deferred. Therefore, code interpreting a
+returned value from an authenticator must be prepared to chain this
+through manifold.
 
-This is achieved by use of a Clojure protocol. This also means other
-user-provided records can be used in place of maps, if required.
+==== Challenges
+
+===== Sorting
+
+____
+Note: Many clients fail to parse a challenge that contains an
+unknown scheme.  A workaround for this problem is to list well-
+supported schemes (such as "basic") first.
+____
+
+Each authentication scheme must report a numeric indicating ordering
+via the `challenge-order` method of the
+`yada.security/AuthenticationScheme`, in numeric ascending
+order. Negative values are reserved for well-supported HTTP schemes
+such as "Basic".
 
 ==== HTTP Basic Authentication
 
@@ -129,8 +232,28 @@ The defmethod for `:yada.http-auth-schemes.basic` will extract the user and pass
 
 NOTE: How do HTTP Authentication authenticators issue `WWW-Authenticate` challenges?
 
+<<<<<<< HEAD
 DMC: Can you clarify when you would issue a challenge? Is it when none of the authenticators match?
+=======
+
+>>>>>>> Updates from meeting today
 
 === Authorizers
 
-Authorizers are functions that take the yada context and can veto the request. An authorizer may be a clojure spec, for example.
+Authorizers are functions that take the yada context and can veto the
+request. An authorizer may be a clojure spec, for example.
+
+
+NOTE: Can we compose authorizers?
+
+- is the user logged in?
+
+- is the user the owner of this resource?
+
+- does the user have a role that gives them access to this resource?
+
+- given the method, does the user have read or write or both privileges?
+
+- am I allowed to see a 403? (rather than hiding with a 404?)
+
+- am I allowed to see stack traces?
