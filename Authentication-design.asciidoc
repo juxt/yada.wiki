@@ -252,3 +252,6 @@ NOTE: Can we compose authorizers?
 - am I allowed to see stack traces?
 
 NOTE: Pre-authorization of other resources (menu-items, etc.)
+
+It may be beneficial for the `:response` function to be able to call `authorized?` against another resource in order to perform a pre-flight check for links. e.g. for generating links in
+a menubar.
