@@ -1,6 +1,7 @@
 = yada authentication
 Malcolm Sparks <mal@juxt.pro>, Dominic Monroe <dmc@juxt.pro>
 v1.0
+:xrefstyle: short
 :toc: left
 
 == Introduction
@@ -65,178 +66,176 @@ This is optional because you could imagine a system where there are no roles, ju
 Given the above, the term _authorization_ is slightly ambiguous.
 
 
-=== Authenticators
+[[authenticator-map-collections]]
+=== Authenticator map collections
 
-A yada resource declares a collection of authenticators.
+A yada resource declares a collection of _authenticator-maps_:
 
+====
 [source,clojure]
 ----
-{:authenticators [a b c]}
+{:yada.authentication/authenticators [{…} {…} {…}]}
 ----
+====
 
-==== Declaration
+If necessary, the value can be returned from a single-arity function,
+taking the yada context, and called on each request as shown in
+<<dynamic-auth-map-coll>>.
 
-Canonically, an authenticator is declared as a map with an optional `:type` entry.
+[[dynamic-auth-map-coll]]
+.A dynamic authenticator-map collection
+====
+[source,clojure]
+----
+{:yada.authentication/authenticators (fn [ctx] [{…} {…} {…}])}
+----
+====
 
-.An authenticator
+NOTE: This is a common idiom in yada which encourages a static
+declarative definition while permitting dynamic per-request
+definitions where necessary.
+
+If necessary, this function may also return a deferred value as shown
+in <<deferred-dynamic-auth-map-coll>>.
+
+[[deferred-dynamic-auth-map-coll]]
+.Deferred dynamic authenticator-map collection
+====
+[source,clojure]
+----
+{:yada.authentication/authenticators (fn [ctx] (future [{…} {…} {…}]))}
+----
+====
+
+Each item may be a function returning an authenticator map as show in
+<<dynamic-auth-map>>.
+
+[[dynamic-auth-map]]
+.Dynamic authenticator-map
+====
+[source,clojure]
+----
+{:yada.authentication/authenticators [{…} {…} (fn [ctx] {…})]}
+----
+====
+
+Also, a function may return a deferred authenticator map as shown in
+<<deferred-dynamic-auth-map>>.
+
+[[deferred-dynamic-auth-map]]
+.Deferred dynamic authenticator-map
+====
+[source,clojure]
+----
+{:yada.authentication/authenticators [{…} {…} (fn [ctx] (future {…}))]}
+----
+====
+
+
+[[authenticator-maps]]
+=== Authenticator maps
+
+An _authenticator-map_ itself is just a Clojure map.
+
+Each authenticator-map is required to have an entry of
+`:yada.authentication/authenticate` which provides a function that
+will be called with the yada context and the authenticator map. The
+function should return a map containing credible credentials, as shown
+in <<minimal-authenticator-map>>.
+
+[[minimal-authenticator-map]]
+.A minimal authenticator-map
 ====
 
 [source,clojure]
 ----
 {
-:type :my/authenticator
+ ::yada.authentication/authenticate
+ (fn [ctx auth-map] {::user "Alice"})
 }
 ----
 ====
 
-.Authenticator protocol
-****
+In non-trivial applications it is expected that authentication
+functions will require some I/O (e.g. to check the claims against a
+remote database). Therefore, it is possible to return a deferred value
+as shown in <<deferred-authenticator>>.
 
-An authenticator may be a 3-arity function that corresponds to the following authenticator:
-
-[source,clojure]
-----
-{:authenticators [(fn [ctx authenticator authorization] …)]}
-----
-
-This is achieved by use of a Clojure protocol. The above corresponds to the following:
-
-[source,clojure]
-----
-{:authenticators [{:authenticate (fn [ctx authenticator authorization] …)}]}
-----
-****
-
-The `:type` value of the map SHOULD be a keyword. <<built-in-types>> lists the types built-in to yada.
-
-.Why keywords and not just use the auth-scheme string like "Basic"?
-****
-The reason why strings are not used here, e.g. for indicating the scheme name, is to make it reasonable for users to provide their own custom implementations of, say, the "Basic" scheme.
-****
-
-[[built-in-types]]
-.Built-in types
-[cols="2m,d"]
-|====
-|type|HTTP Authentication Scheme
-
-|:yada.http-auth-schemes.basic|Basic
-|:yada.http-auth-schemes.bearer|Bearer
-|====
-
-
-
-
+[[deferred-authenticator]]
+.A deferred authenticator
 ====
+
+[source,clojure]
 ----
-{:authenticators
-  [{:type :yada.http-auth-schemes.basic
-    :authenticate (fn [ctx user password]}]}
+{
+ ::yada.authentication/authenticate
+ (fn [ctx auth-map] (future (check-db auth-map)))
+}
 ----
 ====
 
+An authenticator-map may contain a number of custom entries to provide
+information to the authenticator function. However, built-in entries
+include the following:
 
-A multi-method, `yada.authentication/authentication-scheme`, is used to dispatch on the `:type` value of the authenticator.
+`::yada.authentication/authenticate`::
+Function to establish the verified credentials of a request, according to the authenticator. Required.
 
-The return value of this authentication-scheme MUST return a value that satisfies the following protocol:
+`::yada.authentication.http/scheme`::
 
-[source,clojure]
-----
-(defprotocol yada.security/AuthenticationScheme
-  (scheme [_]) ; <1>
-  (authenticate [_ ctx authorization]) ; <2>
-  (challenge [_ ctx]) ; <3>
-  (challenge-order [_])) ; <4>
-----
-<1> If an HTTP scheme, then returns the scheme as a String, nil otherwise.
-<2> The authenticate function. Depending on the scheme, this will dispatch into the `:authenticate` value of the record.
-<3> In the case of issuing a challenge for the `WWW-Authenticate` header, this method will be called. The method MUST return a map containing a :scheme and :params entries to construct a challenge that may be presented in a `WWW-Authenticate` challenge response header. Return nil if no challenge is required, for example, this is a custom authentication scheme.
-<4> Return a numeric to help order challenges by this scheme in a proper order to prioritize well-supported schemes. See RFC 7235 Section 2.1.
+If the authenticator supports HTTP Authentication, indicates the
+authentication scheme, e.g. "Basic". Optional.
 
-NOTE: @mal, @dmc: Can't we just use a map?
+`::yada.authentication.http/attributes`::
 
-==== Nil `:type`
+If the authenticator supports HTTP Authentication, a map of the
+attributes used in the challenge. For example: `{"realm" "Wally
+World"}`. This is where the realm of a protection space can be
+specified. Optional.
 
-If the `:type` entry is missing or nil, the `:authenticate` entry must be present, being a function of 3-arity.
+`::yada.authentication.http/challenge`::
 
-[source,clojure]
-----
-(defrecord NilAuthenticationScheme [authenticate]
-  AuthenticationScheme
-  (authenticate [this ctx _]
-    (when-let [a (:authenticate this)]
-      (a ctx this nil))))
-----
+If the authenticator supports HTTP Authentication, the attributes are
+used, by default, to compose an entry in the WWW-Authenticate response
+header. If this is not desirable, the authenticator can provide a
+function returning the challenge token as a string (this is appended
+to scheme to form the challenge).
 
-==== Authentication algorithm
+`::yada.authentication.http/challenge-order`::
 
-When authenticating an incoming request, the `authenticate` method of
-each authenticator (in the collection of authenticators) will be
-called in order, until one _succeeds_ (returns `some?` value,
-including false).
+The relative position of the challenge against other challenges in the
+`WWW-Authenticate`. This is to support the workaround noted in RFC
+7235 section 2.1 and defaults to the maximum integer value. Optional
+and intended only for us by well-known schemes.
 
-In the case of false, an authenticator is saying 'and don't try any
-more authenticators', whereas in the case of nil, other authenticators
-are tried.
+=== HTTP Basic Authentication
 
-==== Returned values
+When explaining HTTP Authentication, the classic example is HTTP Basic
+Authentication. This is implemented in
+`yada.authentication.http-basic`.
 
-The authenticate method is called at runtime, returning a value.
+Let's discuss in detail how this authenticator works.
 
-Only one authenticator is allowed to succeed. Authenticators are tried
-in order until one succeeds, or there are no authenticators remaining.
+NOTE: TODO: Show how basic authentication is achieved and disect the implementation.
 
-An authenticator's returned value is interpreted as follows:
-
-nil:: the authenticator does not succeed, defering to the next authenticator in the collection
-
-context:: the authenticator succeeds and alters the context. No further authenticators are tried and authentication stops.
-
-false or truthy:: the authenticator is selected and associates the returned value to the `:authentication` key of the yada context. No further authenticators are tried and authentication stops.
-
-===== Setting the `:authenticator` entry
-
-____
-DMC: I wonder if there's a use case for augmenting the context from an authenticator but without authenticating? Can't think of anything right now, but I want to note the limitation of the model
-____
-
-Additionally, in all but the nil case, the authenticator is bound to the `:authenticator` key of the yada context. Response functions can determine the authenticator type by `(get-in ctx [:authenticator :type])`.
-
-==== Authenticator protocol
-
-===== Return values may be deferred
-
-A returned value may be deferred. Therefore, code interpreting a
-returned value from an authenticator must be prepared to chain this
-through manifold.
-
-==== Challenges
-
-===== Sorting
-
-____
-Note: Many clients fail to parse a challenge that contains an
-unknown scheme.  A workaround for this problem is to list well-
-supported schemes (such as "basic") first.
-____
-
-Each authentication scheme must report a numeric indicating ordering
-via the `challenge-order` method of the
-`yada.security/AuthenticationScheme`, in numeric ascending
-order. Negative values are reserved for well-supported HTTP schemes
-such as "Basic".
-
-==== HTTP Basic Authentication
-
-The defmethod for `:yada.http-auth-schemes.basic` will extract the user and password encoded with base64 encoding from the `Authorization` header and expect the map to contain a 3-arity function for it to call.
+The authenticate function for `yada.authentication.http-basic` will extract the user and password encoded with base64 encoding from the `Authorization` header and expect the map to contain a 3-arity function for it to call.
 
 NOTE: How do HTTP Authentication authenticators issue `WWW-Authenticate` challenges?
+
+=== Authentication algorithm
+
+Each authenticator (specified in the :yada.authentication/authenticate
+entry) is called with the yada context and the authenticator map, as
+described in <<authenticator-maps>>.
+
+=== Challenges
+
+NOTE: TODO: Explain how challenges work
 
 === Authorizers
 
 Authorizers are functions that take the yada context and can veto the
 request. An authorizer may be a clojure spec, for example.
-
 
 NOTE: Can we compose authorizers?
 
@@ -251,3 +250,5 @@ NOTE: Can we compose authorizers?
 - am I allowed to see a 403? (rather than hiding with a 404?)
 
 - am I allowed to see stack traces?
+
+NOTE: Pre-authorization of other resources (menu-items, etc.)
